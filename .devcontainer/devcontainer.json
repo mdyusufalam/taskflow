@@ -1,0 +1,41 @@
+{
+  "name": "TaskFlow Development Environment",
+  "dockerComposeFile": "../docker-compose.yml",
+  "service": "dev",
+  "runServices": [
+    "dev",
+    "postgres",
+    "redis",
+    "otel-collector",
+    "prometheus",
+    "tempo",
+    "loki",
+    "grafana"
+  ],
+  "workspaceFolder": "/workspaces/taskflow",
+  "shutdownAction": "stopCompose",
+  "remoteUser": "vscode",
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "ms-python.python",
+        "charliermarsh.ruff",
+        "openai.chatgpt",
+        "anthropic.claude-code"
+      ],
+      "settings": {
+        "python.defaultInterpreterPath": "/usr/local/bin/python",
+        "python.terminal.activateEnvironment": true
+      }
+    }
+  },
+  "forwardPorts": [
+    8000
+  ],
+  "portsAttributes": {
+    "8000": {
+      "label": "TaskFlow API",
+      "onAutoForward": "notify"
+    }
+  }
+}

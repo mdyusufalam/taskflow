@@ -1,0 +1,162 @@
+
+name: taskflow
+
+services:
+
+  # -----------------------------------------------
+  # 1. TaskFlow Development Container
+  # -----------------------------------------------
+  dev:
+    build:
+      context: .
+      dockerfile: .devcontainer/Dockerfile
+
+    container_name: taskflow-dev
+
+    init: true
+    stdin_open: true
+    tty: true
+
+    working_dir: /workspaces/taskflow
+
+    volumes:
+      - .:/workspaces/taskflow
+
+    command: sleep infinity
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+    restart: unless-stopped
+
+  # -----------------------------------------------
+  # 2. PostgreSQL Database
+  # -----------------------------------------------
+  postgres:
+    image: postgres:17-alpine
+
+    container_name: taskflow-postgres
+
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-taskflow_dev}
+      POSTGRES_USER: ${POSTGRES_USER:-taskflow}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+    restart: unless-stopped
+
+  # -----------------------------------------------
+  # 3. Redis Cache
+  # -----------------------------------------------
+  redis:
+    image: redis:7-alpine
+
+    container_name: taskflow-redis
+
+    command: redis-server --appendonly yes
+
+    volumes:
+      - redis_data:/data
+
+    healthcheck:
+      test:
+        - CMD
+        - redis-cli
+        - ping
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+
+    restart: unless-stopped
+  
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.167.0
+    container_name: taskflow-otel-collector
+    command:
+      - --config=/etc/otelcol-contrib/config.yaml
+    volumes:
+      - ./observability/otel-collector-config.yaml:/etc/otelcol-contrib/config.yaml:ro
+    ports:
+      - "4317:4317"
+      - "4318:4318"
+    depends_on:
+      - tempo
+      - loki
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    container_name: taskflow-prometheus
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+    volumes:
+      - ./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    ports:
+      - "9090:9090"
+    restart: unless-stopped
+
+  tempo:
+    image: grafana/tempo:3.1.2
+    container_name: taskflow-tempo
+    command:
+      - -config.file=/etc/tempo.yaml
+    volumes:
+      - ./observability/tempo.yaml:/etc/tempo.yaml:ro
+      - tempo_data:/var/tempo
+    ports:
+      - "3200:3200"
+    restart: unless-stopped
+
+  loki:
+    image: grafana/loki:3.7.11
+    container_name: taskflow-loki
+    command:
+      - -config.file=/etc/loki/local-config.yaml
+    volumes:
+      - ./observability/loki-config.yaml:/etc/loki/local-config.yaml:ro
+      - loki_data:/var/loki
+    ports:
+      - "3100:3100"
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:13.4.1
+    container_name: taskflow-grafana
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./observability/grafana-datasources.yaml:/etc/grafana/provisioning/datasources/datasources.yaml:ro
+    ports:
+      - "3000:3000"
+    depends_on:
+      - prometheus
+      - tempo
+      - loki
+    restart: unless-stopped
+
+# -----------------------------------------------
+# Persistent Volumes
+# -----------------------------------------------
+volumes:
+  postgres_data:
+  redis_data:
+  prometheus_data:
+  tempo_data:
+  loki_data:
+  grafana_data:

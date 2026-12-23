@@ -1,0 +1,91 @@
+
+# ==================================================
+# TaskFlow - OpenTelemetry Collector Configuration
+# ==================================================
+
+# 1. RECEIVERS
+# Accept telemetry from instrumented applications.
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+
+# 2. PROCESSORS
+# Process telemetry before exporting it.
+processors:
+  memory_limiter:
+    check_interval: 5s
+    limit_percentage: 80
+    spike_limit_percentage: 25
+
+
+# 3. EXPORTERS
+# Send telemetry to the appropriate backends.
+exporters:
+
+  # Export traces to Grafana Tempo using OTLP/gRPC.
+  otlp_grpc:
+    endpoint: tempo:4317
+    tls:
+      insecure: true
+
+  # Expose metrics for Prometheus scraping.
+  prometheus:
+    endpoint: 0.0.0.0:8889
+
+  # Export logs to Loki using its native OTLP endpoint.
+  otlp_http/loki:
+    endpoint: http://loki:3100/otlp
+    sending_queue:
+      batch:
+        enabled: true
+        min_size: 1024
+        flush_timeout: 5s
+
+
+
+# 4. EXTENSIONS
+# Provide Collector health information.
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+
+
+# 5. SERVICE
+# Enable extensions and connect the pipelines.
+service:
+  extensions:
+    - health_check
+
+  pipelines:
+
+    # Trace pipeline
+    traces:
+      receivers:
+        - otlp
+      processors:
+        - memory_limiter
+      exporters:
+        - otlp_grpc
+     
+    # Metrics pipeline
+    metrics:
+      receivers:
+        - otlp
+      processors:
+        - memory_limiter
+      exporters:
+        - prometheus
+
+    # Log pipeline
+    logs:
+      receivers:
+        - otlp
+      processors:
+        - memory_limiter
+      exporters:
+        - otlp_http/loki
