@@ -4,7 +4,7 @@
 
 ## Current status
 - **Current phase:** Phase 3 — Identity and Authentication
-- **Current task:** Task 3.4.1 — JWT configuration and security helpers — completed
+- **Current task:** Task 3.4.2 — Login application use case — completed
 - **Overall status:** Phase 3 in progress
 - **Last updated:** 2026-12-29
 
@@ -14,7 +14,7 @@
 |---|---|---|---|
 | 1 | Foundation and Dev Environment | Completed | Phase 1 completion recorded in project history. |
 | 2 | Database Infrastructure | Completed | Database connection and session lifecycle integration checks passed. |
-| 3 | Identity and Authentication | In progress | Registration API tests passed (10); credential-verification unit tests passed (16); PostgreSQL credential-verification integration tests passed (5); Task 3.4.1 configuration/token unit suite passed (32). Login API and authentication dependencies remain pending. |
+| 3 | Identity and Authentication | In progress | Registration API tests passed (10); credential-verification unit tests passed (16); PostgreSQL credential-verification integration tests passed (5); Task 3.4.1/3.4.2 unit suite passed (35). Login API and authentication dependencies remain pending. |
 | 4 | Tasks Module | Not started | |
 | 5 | Projects and Activity | Not started | |
 | 6 | Redis and Caching | Not started | |
@@ -43,14 +43,15 @@
 - Task 3.2 credential verification implemented in `UserService`; focused service/security unit tests passed.
 - Task 3.3 PostgreSQL integration tests passed: 5 passed, 0 failed, 0 skipped; each test used the shared rollback-based session fixture.
 - Task 3.4.1 added required JWT settings and HS256 access-token helpers; all unit tests and targeted Ruff checks passed.
+- Task 3.4.2 added the login application use case and safe result types; all unit tests passed.
 
 ## Current task and next action
 
-- **Task ID:** Phase 3 — Task 3.4.1 JWT configuration and security helpers — completed
-- **Objective:** Configure required JWT signing settings and implement signed access-token generation and validation.
+- **Task ID:** Phase 3 — Task 3.4.2 Login application use case — completed
+- **Objective:** Coordinate existing credential verification and access-token creation in the Identity service.
 - **User action required:** Explicitly direct the next Phase 3 task.
-- **Expected result:** HS256 tokens include and validate required claims; missing or short keys fail settings validation.
-- **Verification still required:** None for the scoped unit tests. Login API and authentication dependencies remain pending.
+- **Expected result:** Successful login returns an access token, bearer token type, configured lifetime, and safe authenticated-user information.
+- **Verification still required:** None for this service-level task. Login API and authentication dependencies remain pending.
 
 ## Repository and environment facts
 
@@ -95,8 +96,8 @@ Do not infer additional installed packages without inspecting the dependency con
 |---|---|---|
 | Identity module files | User model, schemas, repository, service, security, router, dependencies | Previously inspected |
 | `src/taskflow/modules/identity/exceptions.py` | Added credential rejection, invalid stored-hash, and invalid access-token application exceptions | Yes; relevant unit tests passed |
-| `src/taskflow/modules/identity/service.py` | Added read-only credential verification, normalization, dummy-hash work, and worker-thread password verification | Yes; unit tests passed |
-| `tests/unit/identity/test_service.py` | Added focused credential-verification tests | Yes; unit tests passed |
+| `src/taskflow/modules/identity/service.py` | Added credential verification and login orchestration returning a safe application result | Yes; unit tests passed |
+| `tests/unit/identity/test_service.py` | Added credential-verification and login-use-case tests | Yes; unit tests passed |
 | `tests/integration/identity/test_user_service.py` | Added PostgreSQL integration tests for real credential verification | Yes; 5 tests passed using rollback-based session fixture |
 | `src/taskflow/core/config.py` | Added required secret and JWT issuer/audience/lifetime settings with validation | Yes; unit configuration tests passed |
 | `src/taskflow/modules/identity/security.py` | Added HS256 access-token generation and validation helpers | Yes; unit tests passed |
@@ -119,18 +120,22 @@ Do not infer additional installed packages without inspecting the dependency con
 | `./.venv/bin/pytest -q tests/api/v1/test_identity.py` | Passed: 10 passed, 0 failed, 0 skipped | Mocked service; no PostgreSQL access. |
 | `./.venv/bin/pytest -q tests/unit/identity/test_service.py tests/unit/identity/test_security.py` | Passed: 16 passed | Service credential-verification and password-hashing unit tests. |
 | `./.venv/bin/pytest -q tests/integration/identity/test_user_service.py` | Passed: 5 passed, 0 failed, 0 skipped | Used the configured PostgreSQL engine and shared outer-transaction rollback fixture; exercised the real repository and service. |
-| `./.venv/bin/pytest -q tests/unit` | Passed: 32 passed | Includes JWT creation/validation and missing/invalid settings cases; no PostgreSQL tests were selected. |
+| `./.venv/bin/pytest -q tests/unit` (after Task 3.4.1) | Passed: 32 passed | Includes JWT creation/validation and missing/invalid settings cases; no PostgreSQL tests were selected. |
+| `./.venv/bin/pytest -q tests/unit/identity` | Passed: 31 passed | Identity credential, password, JWT, and login service unit tests; no PostgreSQL access. |
+| `./.venv/bin/pytest -q tests/unit` | Passed: 35 passed | Full unit directory after Task 3.4.2 changes; no PostgreSQL tests were selected. |
 | Ruff check on Task 3.4.1 files | Passed | `./.venv/bin/ruff check src/taskflow/core/config.py src/taskflow/modules/identity/exceptions.py src/taskflow/modules/identity/security.py tests/conftest.py tests/unit/identity/test_security.py tests/unit/test_config.py` — all checks passed. |
 | Ruff format check on Task 3.4.1 files | Passed | `./.venv/bin/ruff format --check src/taskflow/core/config.py src/taskflow/modules/identity/exceptions.py src/taskflow/modules/identity/security.py tests/conftest.py tests/unit/identity/test_security.py tests/unit/test_config.py` — all six files already formatted. |
 | Ruff lint on Task 3.2 files | Passed | `./.venv/bin/ruff check src/taskflow/modules/identity/exceptions.py src/taskflow/modules/identity/service.py tests/unit/identity/test_service.py` — all checks passed. |
 | Ruff format check on Task 3.2 files | Passed | `./.venv/bin/ruff format --check src/taskflow/modules/identity/exceptions.py src/taskflow/modules/identity/service.py tests/unit/identity/test_service.py` — all three files already formatted. |
+| Ruff checks on Task 3.4.2 files | Passed | `ruff check` and `ruff format --check` on `service.py` and `test_service.py`; both passed. |
+| Project-wide Ruff checks | Existing failures | `./.venv/bin/ruff check .` reports six violations in migration files; `./.venv/bin/ruff format --check .` reports 13 pre-existing files needing formatting. No unrelated files were changed. |
 
 ## Outstanding issues and risks
 
-- Implement and test the login API and JWT issuance in later Phase 3 tasks.
+- Implement and test the login API and authentication dependencies in later Phase 3 tasks.
 - `Settings()` currently fails because local configuration has no `JWT_SECRET_KEY`; add a locally generated key to `.env` before starting the application. The check did not display the secret value.
 - Continue Phase 3 authentication and authorization implementation according to the roadmap.
-- Verify authentication dependency behavior, refresh-token lifecycle, authorization, and revocation before completing Phase 3.
+- Resolve existing project-wide Ruff findings and verify authentication dependency behavior, refresh-token lifecycle, authorization, and revocation before completing Phase 3.
 
 ## Concepts learned
 

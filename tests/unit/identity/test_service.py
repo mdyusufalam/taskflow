@@ -1,10 +1,14 @@
+import uuid
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from pwdlib.exceptions import UnknownHashError
+from pydantic import SecretStr
 from sqlalchemy.exc import IntegrityError
 
+from taskflow.core.config import Settings
 from taskflow.modules.identity.exceptions import (
     InvalidCredentialsError,
     InvalidStoredPasswordHashError,
@@ -13,6 +17,8 @@ from taskflow.modules.identity.service import (
     EmailAlreadyRegisteredError,
     UserService,
 )
+
+TEST_JWT_SECRET = "taskflow-service-test-only-signing-key-material-32-bytes"
 
 
 @pytest.fixture
@@ -26,6 +32,98 @@ def session():
 @pytest.fixture
 def user_service(session):
     return UserService(session)
+
+
+def make_test_settings() -> Settings:
+    return Settings(
+        _env_file=None,
+        jwt_secret_key=SecretStr(TEST_JWT_SECRET),
+    )
+
+
+@pytest.mark.asyncio
+async def test_login_user_returns_token_and_safe_user_information(session):
+    settings = make_test_settings()
+    service = UserService(session, settings)
+    user = SimpleNamespace(
+        id=uuid.uuid4(),
+        email="login@example.com",
+        display_name="Login User",
+        is_active=True,
+        email_verified_at=None,
+        created_at=datetime.now(UTC),
+        password_hash="must-not-be-returned",
+    )
+    service.verify_credentials = AsyncMock(return_value=user)
+
+    with patch(
+        "taskflow.modules.identity.service.create_access_token",
+        return_value="signed-test-token",
+    ) as token_factory:
+        result = await service.login_user(
+            email="login@example.com",
+            password="CorrectPassword123!",
+        )
+
+    token_factory.assert_called_once_with(user.id, settings)
+    service.verify_credentials.assert_awaited_once_with(
+        email="login@example.com",
+        password="CorrectPassword123!",
+    )
+    assert result.access_token == "signed-test-token"
+    assert result.token_type == "bearer"
+    assert result.expires_in == settings.access_token_lifetime_seconds
+    assert result.user.id == user.id
+    assert result.user.email == user.email
+    assert result.user.display_name == user.display_name
+    assert not hasattr(result.user, "password_hash")
+    session.commit.assert_not_awaited()
+    session.rollback.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_login_user_propagates_invalid_credentials(session):
+    service = UserService(session, make_test_settings())
+    service.verify_credentials = AsyncMock(
+        side_effect=InvalidCredentialsError("Invalid email or password.")
+    )
+
+    with (
+        patch("taskflow.modules.identity.service.create_access_token") as token_factory,
+        pytest.raises(InvalidCredentialsError, match="Invalid email or password"),
+    ):
+        await service.login_user(
+            email="unknown@example.com",
+            password="IncorrectPassword123!",
+        )
+
+    token_factory.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_login_user_propagates_token_generation_errors(session):
+    service = UserService(session, make_test_settings())
+    user = SimpleNamespace(
+        id=uuid.uuid4(),
+        email="login@example.com",
+        display_name="Login User",
+        is_active=True,
+        email_verified_at=None,
+        created_at=datetime.now(UTC),
+    )
+    service.verify_credentials = AsyncMock(return_value=user)
+
+    with (
+        patch(
+            "taskflow.modules.identity.service.create_access_token",
+            side_effect=RuntimeError("signer failed"),
+        ),
+        pytest.raises(RuntimeError, match="signer failed"),
+    ):
+        await service.login_user(
+            email="login@example.com",
+            password="CorrectPassword123!",
+        )
 
 
 @pytest.mark.asyncio
