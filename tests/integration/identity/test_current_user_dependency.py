@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from taskflow.modules.identity.dependencies import CurrentUser, get_user_service
 from taskflow.modules.identity.repository import UserRepository
+from taskflow.modules.identity.router import router as identity_router
 from taskflow.modules.identity.security import create_access_token
 from taskflow.modules.identity.service import UserService
 
@@ -18,6 +19,7 @@ def protected_app(db_session: AsyncSession) -> tuple[FastAPI, UserService]:
     app = FastAPI()
     user_service = UserService(db_session)
     app.dependency_overrides[get_user_service] = lambda: user_service
+    app.include_router(identity_router, prefix="/api/v1")
 
     @app.get("/protected")
     async def protected_endpoint(current_user: CurrentUser) -> dict[str, str]:
@@ -104,4 +106,58 @@ async def test_current_user_returns_active_persisted_user(
     assert response.json() == {
         "user_id": str(user.id),
         "email": user.email,
+    }
+
+
+@pytest.mark.asyncio
+async def test_registration_login_token_authenticates_against_protected_endpoint(
+    protected_client: AsyncClient,
+) -> None:
+    email = "registration-login-flow@example.com"
+    password = "CorrectPassword123!"
+
+    registration_response = await protected_client.post(
+        "/api/v1/identity/register",
+        json={
+            "email": email,
+            "password": password,
+            "display_name": "Registration Login Flow",
+        },
+    )
+
+    assert registration_response.status_code == 201
+    registered_user = registration_response.json()
+    assert "password" not in registered_user
+    assert "password_hash" not in registered_user
+
+    invalid_login_response = await protected_client.post(
+        "/api/v1/identity/login",
+        json={"email": email, "password": "WrongPassword123!"},
+    )
+    assert invalid_login_response.status_code == 401
+    assert invalid_login_response.headers["www-authenticate"] == "Bearer"
+
+    login_response = await protected_client.post(
+        "/api/v1/identity/login",
+        json={"email": email, "password": password},
+    )
+
+    assert login_response.status_code == 200
+    login_result = login_response.json()
+    assert login_result["token_type"] == "bearer"
+    assert login_result["expires_in"] > 0
+    assert login_result["user"]["id"] == registered_user["id"]
+    assert "password" not in login_result
+    assert "password_hash" not in login_result
+    assert "password_hash" not in login_result["user"]
+
+    protected_response = await protected_client.get(
+        "/protected",
+        headers={"Authorization": f"Bearer {login_result['access_token']}"},
+    )
+
+    assert protected_response.status_code == 200
+    assert protected_response.json() == {
+        "user_id": registered_user["id"],
+        "email": email,
     }
