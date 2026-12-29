@@ -1,6 +1,6 @@
-
 import uuid
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
@@ -28,6 +28,18 @@ class UserRegisterRequest(BaseModel):
         return value
 
 
+class UserLoginRequest(BaseModel):
+    """Request schema for authenticating an existing user."""
+
+    email: EmailStr = Field(min_length=5, max_length=320)
+    password: str = Field(min_length=12, max_length=128)
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, value: EmailStr) -> EmailStr:
+        return value.strip().lower()
+
+
 class UserResponse(BaseModel):
     """Public user information returned by the API."""
 
@@ -39,3 +51,12 @@ class UserResponse(BaseModel):
     is_active: bool
     email_verified_at: datetime | None
     created_at: datetime
+
+
+class LoginResponse(BaseModel):
+    """Public login response containing an access token and user summary."""
+
+    access_token: str
+    token_type: Literal["bearer"]
+    expires_in: int
+    user: UserResponse
