@@ -65,17 +65,53 @@ Public versus protected access must be explicit. Keep registration/login/health 
 
 ## 7. Authentication and authorization direction
 
-For learning, implement authentication with JWT access tokens. Recommended starting design:
+For learning, implement authentication with JWT access tokens and opaque, server-managed refresh-token sessions.
 
-- Short-lived signed JWT access token.
-- High-entropy opaque refresh token, stored server-side as a hash, with rotation and revocation. Discuss alternatives before implementation.
-- Password hashing with Argon2id via a maintained password-hashing library.
-- Validate signature, allowed algorithm, expiry, issuer and audience as applicable.
+### Access tokens
+
+- Use short-lived signed JWT access tokens. TaskFlow's current implementation uses HS256 and a 15-minute lifetime.
+- Validate the signature, pinned/allowed algorithm, expiry, issuer, audience, and required claims.
+- The access token is returned in the login/refresh JSON response and is sent by clients as a Bearer token.
+- Access tokens are not immediately revoked when a refresh-token session is revoked. With the current 15-minute lifetime, an already-issued access token may remain usable until it expires, subject to the application's normal current-user checks.
+
+### Refresh-token sessions
+
+- Generate a high-entropy, cryptographically random opaque refresh token. Do not make refresh tokens JWTs.
+- Persist only a SHA-256 hash of the token in PostgreSQL. Never persist or log the raw token.
+- Each successful login creates an independent refresh-token session (token family), allowing a user to have separate sessions on multiple devices.
+- A refresh-token family has a **30-day absolute lifetime** measured from the initial login. Rotation does not extend this expiry; there is no sliding lifetime.
+- Rotate the refresh token on every successful refresh. Revoke the presented token and create its successor in the same database transaction.
+- Store a family identifier so all tokens belonging to one device session can be revoked together.
+- If a previously rotated token is presented again, treat it as possible token reuse/theft and revoke the entire token family.
+- Logout revokes the current device's token family. Logout-all revokes every refresh-token family belonging to the user.
+- Refresh must fail for expired or revoked tokens and for inactive users.
+- PostgreSQL is the source of truth for refresh-token state; Redis is not required for correctness.
+
+### Refresh-token persistence and transaction rules
+
+The Identity module owns refresh-token persistence and lifecycle rules. The persistence model should capture, at minimum, the token ID, user ID, family ID, unique token hash, creation time, absolute expiry, revocation time, and successor-token relationship. Optional IP and user-agent metadata may help users identify sessions, but must not be treated as trusted identity factors.
+
+The application/use-case layer owns transaction boundaries. Rotation must be atomic and concurrency-safe: lock or otherwise serialize access to the presented token, validate its state, revoke it, create exactly one successor, and commit these changes together. Concurrent requests must not both successfully rotate the same token. Reuse detection must revoke the affected family.
+
+Repositories perform persistence operations and must not silently commit individual operations when the application use case needs an atomic transaction. Use Alembic for schema evolution.
+
+### Browser cookie delivery and CSRF
+
+- For browser clients, deliver the raw refresh token only in a cookie; do not include it in the JSON response.
+- Set the cookie with `HttpOnly` and `Secure`. Use `SameSite=Strict` as the default where the frontend/API deployment topology supports it; choose a compatible value deliberately if cross-site deployment requires one.
+- Restrict the cookie `Path` to the Identity authentication endpoints. Omit the `Domain` attribute unless the deployment topology requires it.
+- Set the cookie lifetime no later than the refresh-token family's remaining absolute lifetime.
+- Clear the cookie on logout using matching cookie attributes.
+- Because browsers automatically attach cookies, refresh and logout operations must have an explicit CSRF protection strategy. SameSite is defense-in-depth, not a substitute for evaluating the complete CSRF threat model.
+- Configure HTTPS and CORS deliberately for the deployed frontend/API origins.
+- A future non-browser client (for example, a mobile application) may use a separately defined JSON-based refresh-token transport without changing the underlying token-family lifecycle.
+
+### Authentication and authorization
+
 - Never log credentials, access tokens, refresh tokens, password hashes, or secrets.
 - Separate authentication (who is calling?) from authorization (what may they do?).
 - Check resource ownership and project/tenant membership, not only broad roles.
-
-Use least privilege and deny access by default for protected operations.
+- Use least privilege and deny access by default for protected operations.
 
 ## 8. Failure and quality principles
 
