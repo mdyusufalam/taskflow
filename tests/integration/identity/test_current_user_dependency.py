@@ -1,0 +1,107 @@
+import uuid
+from collections.abc import AsyncGenerator
+
+import pytest
+import pytest_asyncio
+from fastapi import FastAPI
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from taskflow.modules.identity.dependencies import CurrentUser, get_user_service
+from taskflow.modules.identity.repository import UserRepository
+from taskflow.modules.identity.security import create_access_token
+from taskflow.modules.identity.service import UserService
+
+
+@pytest.fixture
+def protected_app(db_session: AsyncSession) -> tuple[FastAPI, UserService]:
+    app = FastAPI()
+    user_service = UserService(db_session)
+    app.dependency_overrides[get_user_service] = lambda: user_service
+
+    @app.get("/protected")
+    async def protected_endpoint(current_user: CurrentUser) -> dict[str, str]:
+        return {
+            "user_id": str(current_user.id),
+            "email": current_user.email,
+        }
+
+    return app, user_service
+
+
+@pytest_asyncio.fixture
+async def protected_client(
+    protected_app: tuple[FastAPI, UserService],
+) -> AsyncGenerator[AsyncClient, None]:
+    app, _ = protected_app
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        yield client
+
+
+@pytest.mark.asyncio
+async def test_current_user_rejects_token_for_nonexistent_user(
+    protected_app: tuple[FastAPI, UserService],
+    protected_client: AsyncClient,
+) -> None:
+    _, user_service = protected_app
+    token = create_access_token(uuid.uuid4(), user_service.settings)
+
+    response = await protected_client.get(
+        "/protected",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 401
+    assert response.headers["www-authenticate"] == "Bearer"
+
+
+@pytest.mark.asyncio
+async def test_current_user_rejects_inactive_persisted_user(
+    db_session: AsyncSession,
+    protected_app: tuple[FastAPI, UserService],
+    protected_client: AsyncClient,
+) -> None:
+    _, user_service = protected_app
+    user = await UserRepository(db_session).create(
+        email="inactive-auth@example.com",
+        password_hash="unused-for-authentication",
+        display_name="Inactive Auth User",
+    )
+    user.is_active = False
+    await db_session.flush()
+    token = create_access_token(user.id, user_service.settings)
+
+    response = await protected_client.get(
+        "/protected",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 401
+    assert response.headers["www-authenticate"] == "Bearer"
+
+
+@pytest.mark.asyncio
+async def test_current_user_returns_active_persisted_user(
+    db_session: AsyncSession,
+    protected_app: tuple[FastAPI, UserService],
+    protected_client: AsyncClient,
+) -> None:
+    _, user_service = protected_app
+    user = await UserRepository(db_session).create(
+        email="active-auth@example.com",
+        password_hash="unused-for-authentication",
+        display_name="Active Auth User",
+    )
+    token = create_access_token(user.id, user_service.settings)
+
+    response = await protected_client.get(
+        "/protected",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "user_id": str(user.id),
+        "email": user.email,
+    }

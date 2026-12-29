@@ -4,7 +4,7 @@
 
 ## Current status
 - **Current phase:** Phase 3 — Identity and Authentication
-- **Current task:** Task 3.4.3 — Login API endpoint — completed
+- **Current task:** Task 3.4.4 — JWT authentication dependency — completed
 - **Overall status:** Phase 3 in progress
 - **Last updated:** 2026-12-29
 
@@ -14,7 +14,7 @@
 |---|---|---|---|
 | 1 | Foundation and Dev Environment | Completed | Phase 1 completion recorded in project history. |
 | 2 | Database Infrastructure | Completed | Database connection and session lifecycle integration checks passed. |
-| 3 | Identity and Authentication | In progress | Registration and login API tests passed (19 total in the identity API file); credential-verification integration tests passed (5); unit suite passed (35). Authentication dependencies remain pending. |
+| 3 | Identity and Authentication | In progress | Registration/login API tests passed; Task 3.4.4 unit (31), API (26), and PostgreSQL integration (3) tests passed. Refresh-token and authorization work remain pending. |
 | 4 | Tasks Module | Not started | |
 | 5 | Projects and Activity | Not started | |
 | 6 | Redis and Caching | Not started | |
@@ -45,14 +45,15 @@
 - Task 3.4.1 added required JWT settings and HS256 access-token helpers; all unit tests and targeted Ruff checks passed.
 - Task 3.4.2 added the login application use case and safe result types; all unit tests passed.
 - Task 3.4.3 added the public login route and safe request/response schemas; identity API tests passed (19).
+- Task 3.4.4 added bearer-token authentication and active-user resolution; unit, API, and PostgreSQL integration tests passed.
 
 ## Current task and next action
 
-- **Task ID:** Phase 3 — Task 3.4.3 Login API endpoint — completed
-- **Objective:** Expose the existing login application use case through a public v1 Identity endpoint.
+- **Task ID:** Phase 3 — Task 3.4.4 JWT authentication dependency — completed
+- **Objective:** Validate bearer access tokens and resolve active users from PostgreSQL for future protected endpoints.
 - **User action required:** Explicitly direct the next Phase 3 task.
-- **Expected result:** Successful login returns the token contract; invalid credentials map to a generic 401; malformed input returns 422.
-- **Verification still required:** None for this task. Authentication dependencies remain pending.
+- **Expected result:** Invalid or missing credentials return 401; valid tokens resolve active users; unexpected database failures propagate.
+- **Verification still required:** None for Task 3.4.4. Refresh tokens and authorization remain pending.
 
 ## Repository and environment facts
 
@@ -109,6 +110,11 @@ Do not infer additional installed packages without inspecting the dependency con
 | `src/taskflow/modules/identity/schemas.py` | Added login request and response schemas using the safe user summary | Yes; API tests passed |
 | `src/taskflow/modules/identity/router.py` | Added public login endpoint and generic invalid-credential HTTP mapping | Yes; API tests passed |
 | `tests/api/v1/test_identity.py` | Added login success, validation, generic 401, and unexpected-error API tests | Yes; 19 passed |
+| `src/taskflow/modules/identity/dependencies.py` | Added reusable bearer authentication dependency and `CurrentUser` alias | Yes; unit/API/integration test groups passed |
+| `src/taskflow/modules/identity/repository.py` | Added read-only UUID user lookup | Yes; PostgreSQL integration tests passed |
+| `src/taskflow/modules/identity/service.py` | Added active-user lookup for authentication | Yes; PostgreSQL integration tests passed |
+| `tests/api/v1/test_authentication.py` | Added mocked HTTP tests for bearer parsing, token errors, subject errors, and unexpected failures | Yes; API tests passed |
+| `tests/integration/identity/test_current_user_dependency.py` | Added real PostgreSQL checks for missing, inactive, and active subject users | Yes; 3 tests passed with rollback fixture |
 | `PROJECT_PROGRESS.md` | Recorded verified Phase 3 task and test results | Yes |
 | `tests/conftest.py` | Database fixtures and explicit test-only JWT secret before app imports | Unit suite passed |
 | AGENTS.md | Persistent Codex project instructions | Created for Codex migration |
@@ -128,6 +134,11 @@ Do not infer additional installed packages without inspecting the dependency con
 | `./.venv/bin/pytest -q tests/unit/identity` | Passed: 31 passed | Identity credential, password, JWT, and login service unit tests; no PostgreSQL access. |
 | `./.venv/bin/pytest -q tests/unit` | Passed: 35 passed | Full unit directory after Task 3.4.2 changes; no PostgreSQL tests were selected. |
 | `./.venv/bin/pytest -q tests/api/v1/test_identity.py` | Passed: 19 passed, 0 failed, 0 skipped | Registration and login API tests; mocked service; no PostgreSQL access. One Starlette/httpx TestClient deprecation warning. |
+| `./.venv/bin/pytest -q tests/unit/identity` | Passed: 31 passed | Identity unit tests; no PostgreSQL access. |
+| `./.venv/bin/pytest -q tests/api/v1/test_authentication.py tests/api/v1/test_identity.py` | Passed: 26 passed, 0 failed, 0 skipped | API tests use mocked services; no PostgreSQL access. One Starlette/httpx TestClient deprecation warning. |
+| `./.venv/bin/pytest -q tests/integration/identity/test_current_user_dependency.py` | Passed: 3 passed, 0 failed, 0 skipped | Real `UserService`/`UserRepository` access through the shared PostgreSQL engine and rollback fixture. |
+| Ruff check on Task 3.4.4 files | Passed | `./.venv/bin/ruff check src/taskflow/modules/identity/dependencies.py src/taskflow/modules/identity/repository.py src/taskflow/modules/identity/service.py tests/api/v1/test_authentication.py tests/integration/identity/test_current_user_dependency.py` — all checks passed. |
+| Ruff format check on Task 3.4.4 files | Passed | `./.venv/bin/ruff format --check src/taskflow/modules/identity/dependencies.py src/taskflow/modules/identity/repository.py src/taskflow/modules/identity/service.py tests/api/v1/test_authentication.py tests/integration/identity/test_current_user_dependency.py` — all five files already formatted. |
 | Ruff check on Task 3.4.3 files | Passed | `./.venv/bin/ruff check src/taskflow/modules/identity/router.py src/taskflow/modules/identity/schemas.py tests/api/v1/test_identity.py` — all checks passed. |
 | Ruff format check on Task 3.4.3 production files | Passed | `./.venv/bin/ruff format --check src/taskflow/modules/identity/router.py src/taskflow/modules/identity/schemas.py` — both files already formatted. |
 | Ruff check on Task 3.4.1 files | Passed | `./.venv/bin/ruff check src/taskflow/core/config.py src/taskflow/modules/identity/exceptions.py src/taskflow/modules/identity/security.py tests/conftest.py tests/unit/identity/test_security.py tests/unit/test_config.py` — all checks passed. |
@@ -139,10 +150,9 @@ Do not infer additional installed packages without inspecting the dependency con
 
 ## Outstanding issues and risks
 
-- Implement and test authentication dependencies in a later Phase 3 task.
 - `Settings()` currently fails because local configuration has no `JWT_SECRET_KEY`; add a locally generated key to `.env` before starting the application. The check did not display the secret value.
 - Continue Phase 3 authentication and authorization implementation according to the roadmap.
-- Resolve existing project-wide Ruff findings and verify authentication dependency behavior, refresh-token lifecycle, authorization, and revocation before completing Phase 3.
+- Resolve existing project-wide Ruff findings and implement refresh-token lifecycle, authorization, and revocation before completing Phase 3.
 
 ## Concepts learned
 

@@ -109,6 +109,13 @@ class UserService:
 
         return user
 
+    async def get_active_user_by_id(self, user_id: uuid.UUID) -> User | None:
+        """Return an active user by UUID, or None when unavailable."""
+        user = await self.repository.get_by_id(user_id)
+        if user is None or not user.is_active:
+            return None
+        return user
+
     async def register_user(
         self,
         *,
