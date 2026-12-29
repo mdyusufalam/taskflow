@@ -14,6 +14,13 @@ class Settings(BaseSettings):
     app_env: str = ""
     app_debug: bool = False
 
+    # Data base settings
+    database_host: str = ""
+    database_port: int = 5432
+    database_name: str = ""
+    database_user: str = ""
+    database_password: str = ""
+
     # # Logging settings
     # log_level: str = "INFO"
     # log_format: str = "json"
