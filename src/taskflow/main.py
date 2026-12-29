@@ -1,9 +1,12 @@
 from fastapi import FastAPI
 
+from taskflow.api.v1.router import api_router
 from taskflow.core.config import Settings
 
 settings = Settings()
 app = FastAPI(title=settings.app_name, version=settings.app_version)
+
+app.include_router(api_router, prefix="/api/v1")
 
 
 @app.get("/health", summary="Health Check", description="Check the health of the API.")
