@@ -4,7 +4,7 @@
 
 ## Current status
 - **Current phase:** Phase 3 — Identity and Authentication
-- **Current task:** Task 3.2 — Login credential verification (service and unit tests) — completed
+- **Current task:** Task 3.3 — PostgreSQL credential-verification integration tests — completed
 - **Overall status:** Phase 3 in progress
 - **Last updated:** 2026-12-29
 
@@ -14,7 +14,7 @@
 |---|---|---|---|
 | 1 | Foundation and Dev Environment | Completed | Phase 1 completion recorded in project history. |
 | 2 | Database Infrastructure | Completed | Database connection and session lifecycle integration checks passed. |
-| 3 | Identity and Authentication | In progress | Registration API tests passed (10); service-level credential verification and focused unit tests passed (16 identity unit tests). Login API and token work remain pending. |
+| 3 | Identity and Authentication | In progress | Registration API tests passed (10); credential-verification unit tests passed (16); PostgreSQL credential-verification integration tests passed (5). Login API and token work remain pending. |
 | 4 | Tasks Module | Not started | |
 | 5 | Projects and Activity | Not started | |
 | 6 | Redis and Caching | Not started | |
@@ -41,14 +41,15 @@
 - Both initial fixture checks confirmed passing.
 - Registration API test file verified: 10 passed, 0 failed, 0 skipped.
 - Task 3.2 credential verification implemented in `UserService`; focused service/security unit tests passed.
+- Task 3.3 PostgreSQL integration tests passed: 5 passed, 0 failed, 0 skipped; each test used the shared rollback-based session fixture.
 
 ## Current task and next action
 
-- **Task ID:** Phase 3 — Task 3.2 Login credential verification — completed
-- **Objective:** Verify credentials in the Identity service without issuing tokens or changing database state.
+- **Task ID:** Phase 3 — Task 3.3 PostgreSQL credential-verification integration tests — completed
+- **Objective:** Exercise the real `UserService` and `UserRepository` with PostgreSQL for credential verification.
 - **User action required:** Explicitly direct the next Phase 3 task.
-- **Expected result:** Service-level verification handles normalized email, dummy-hash checks for unknown users, inactive users, and invalid stored hashes.
-- **Verification still required:** None for the scoped unit tests; PostgreSQL integration tests and the login API remain pending and were not run as part of Task 3.2.
+- **Expected result:** Correct credentials, wrong password, unknown email, inactive user, and email normalization are covered against persisted users.
+- **Verification still required:** None for Task 3.3. Login API and JWT work remain pending.
 
 ## Repository and environment facts
 
@@ -93,6 +94,7 @@ Do not infer additional installed packages without inspecting the dependency con
 | `src/taskflow/modules/identity/exceptions.py` | Added credential rejection and invalid stored-hash application exceptions | Yes; covered by service unit tests |
 | `src/taskflow/modules/identity/service.py` | Added read-only credential verification, normalization, dummy-hash work, and worker-thread password verification | Yes; unit tests passed |
 | `tests/unit/identity/test_service.py` | Added focused credential-verification tests | Yes; unit tests passed |
+| `tests/integration/identity/test_user_service.py` | Added PostgreSQL integration tests for real credential verification | Yes; 5 tests passed using rollback-based session fixture |
 | `PROJECT_PROGRESS.md` | Recorded Task 3.2 scope and observed verification results | Yes |
 | tests/conftest.py | Database testing fixtures | Initial checks passed |
 | AGENTS.md | Persistent Codex project instructions | Created for Codex migration |
@@ -107,13 +109,13 @@ Do not infer additional installed packages without inspecting the dependency con
 | Initial database fixture checks | Passed | User-confirmed |
 | `./.venv/bin/pytest -q tests/api/v1/test_identity.py` | Passed: 10 passed, 0 failed, 0 skipped | Mocked service; no PostgreSQL access. |
 | `./.venv/bin/pytest -q tests/unit/identity/test_service.py tests/unit/identity/test_security.py` | Passed: 16 passed | Service credential-verification and password-hashing unit tests. |
+| `./.venv/bin/pytest -q tests/integration/identity/test_user_service.py` | Passed: 5 passed, 0 failed, 0 skipped | Used the configured PostgreSQL engine and shared outer-transaction rollback fixture; exercised the real repository and service. |
 | Ruff lint on Task 3.2 files | Passed | `./.venv/bin/ruff check src/taskflow/modules/identity/exceptions.py src/taskflow/modules/identity/service.py tests/unit/identity/test_service.py` — all checks passed. |
 | Ruff format check on Task 3.2 files | Passed | `./.venv/bin/ruff format --check src/taskflow/modules/identity/exceptions.py src/taskflow/modules/identity/service.py tests/unit/identity/test_service.py` — all three files already formatted. |
 
 ## Outstanding issues and risks
 
 - Implement and test the login API and JWT issuance in later Phase 3 tasks.
-- Run PostgreSQL integration coverage for credential verification in a later task; not run for Task 3.2.
 - Continue Phase 3 authentication and authorization implementation according to the roadmap.
 - Verify refresh-token lifecycle, JWT validation, authorization, and revocation before completing Phase 3.
 
