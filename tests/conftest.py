@@ -1,4 +1,9 @@
+import os
 from collections.abc import AsyncGenerator
+
+# Keep application imports in tests independent of a developer or production
+# signing key. Individual JWT tests also construct Settings with test values.
+os.environ["JWT_SECRET_KEY"] = "taskflow-test-only-jwt-key-not-for-runtime-2026"
 
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
@@ -48,9 +53,7 @@ async def async_client(
 ) -> AsyncGenerator[AsyncClient, None]:
     """Provide an HTTP client using the test-controlled database session."""
 
-    async def override_get_db_session() -> AsyncGenerator[
-        AsyncSession, None
-    ]:
+    async def override_get_db_session() -> AsyncGenerator[AsyncSession, None]:
         yield db_session
 
     original_overrides = app.dependency_overrides.copy()
